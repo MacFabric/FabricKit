@@ -97,9 +97,12 @@ public final class NetworkTransport: ConnectionTransport, ConnectionPathReportin
             params.requiredLocalEndpoint = .hostPort(host: NWEndpoint.Host(local), port: .any)
             target = remote
         }
+        guard port != 0, let endpointPort = NWEndpoint.Port(rawValue: port) else {
+            throw TransportError.connectFailed("invalid TCP port \(port)")
+        }
         let endpoint = NWEndpoint.hostPort(
             host: NWEndpoint.Host(target),
-            port: NWEndpoint.Port(rawValue: port) ?? .init(integerLiteral: 3260)
+            port: endpointPort
         )
         let connection = NWConnection(to: endpoint, using: params)
         let transport = NetworkTransport(connection: connection)

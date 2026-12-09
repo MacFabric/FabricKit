@@ -34,9 +34,26 @@ public actor MockTargetServer {
 
     /// `serve` runs one accepted connection to completion. iSCSIMockTarget
     /// and NVMeMockTarget add initializers that serve their own targets.
-    public init(port: UInt16 = 0, serve: @escaping Handler) throws {
+    ///
+    /// Binds to loopback (`127.0.0.1`) by default so tests and local
+    /// simulators do not expose an unauthenticated target on shared networks;
+    /// pass `loopbackOnly: false` to listen on all interfaces explicitly.
+    public init(port: UInt16 = 0, loopbackOnly: Bool = true, serve: @escaping Handler) throws {
         self.serve = serve
-        if port == 0 {
+        if loopbackOnly {
+            let params = NWParameters.tcp
+            let bindPort: NWEndpoint.Port
+            if port == 0 {
+                bindPort = .any
+            } else {
+                guard let endpointPort = NWEndpoint.Port(rawValue: port) else {
+                    throw NWError.posix(.EINVAL)
+                }
+                bindPort = endpointPort
+            }
+            params.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: bindPort)
+            self.listener = try NWListener(using: params)
+        } else if port == 0 {
             self.listener = try NWListener(using: .tcp)
         } else {
             guard let endpointPort = NWEndpoint.Port(rawValue: port) else {

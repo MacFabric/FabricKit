@@ -81,7 +81,11 @@ public actor RAMDisk {
         guard handle >= 0 else {
             throw TargetDiskError.cannotOpen(path: filePath, errno: errno)
         }
-        let wanted = off_t(capacityBlocks * UInt64(blockSize))
+        let (totalBytes, overflow) = capacityBlocks.multipliedReportingOverflow(by: UInt64(blockSize))
+        guard !overflow, let wanted = off_t(exactly: totalBytes) else {
+            close(handle)
+            throw TargetDiskError.cannotSize(path: filePath, errno: EOVERFLOW)
+        }
         var info = stat()
         if fstat(handle, &info) == 0, info.st_size < wanted {
             guard ftruncate(handle, wanted) == 0 else {
@@ -100,8 +104,10 @@ public actor RAMDisk {
     // MARK: - Block access
 
     public func read(lba: UInt64, blocks: UInt32) -> Data? {
-        guard lba + UInt64(blocks) <= capacityBlocks else { return nil }
+        let (end, lbaOverflow) = lba.addingReportingOverflow(UInt64(blocks))
+        guard !lbaOverflow, end <= capacityBlocks else { return nil }
         guard blocks > 0 else { return Data() }
+        guard !Int(blocks).multipliedReportingOverflow(by: blockSize).overflow else { return nil }
         var out = readCommitted(lba: lba, blocks: blocks)
         if !dirty.isEmpty {
             for i in 0 ..< UInt64(blocks) {
@@ -117,9 +123,10 @@ public actor RAMDisk {
     /// code) gets durable data without having to think about the cache.
     @discardableResult
     public func write(lba: UInt64, data: Data, fua: Bool = true) -> Bool {
-        guard data.count % blockSize == 0,
-              lba + UInt64(data.count / blockSize) <= capacityBlocks else { return false }
+        guard data.count % blockSize == 0 else { return false }
         let blocks = data.count / blockSize
+        let (end, lbaOverflow) = lba.addingReportingOverflow(UInt64(blocks))
+        guard !lbaOverflow, end <= capacityBlocks else { return false }
         if fua {
             writeCommitted(lba: lba, data)
             // Drop any cached copy of these blocks, or the next flush would

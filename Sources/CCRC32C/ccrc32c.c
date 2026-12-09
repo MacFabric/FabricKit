@@ -24,10 +24,11 @@
 #endif
 
 #if !ISCSI_CRC32C_HW
+#include <pthread.h>
 /* Slice-by-8 tables, built once on first use. Still far better than
  * byte-at-a-time, and only reached on hardware without the instruction. */
 static uint32_t g_table[8][256];
-static int g_table_ready = 0;
+static pthread_once_t g_table_once = PTHREAD_ONCE_INIT;
 
 static void build_table(void) {
     for (unsigned i = 0; i < 256; i++) {
@@ -43,7 +44,6 @@ static void build_table(void) {
             g_table[j][i] = crc;
         }
     }
-    g_table_ready = 1;
 }
 #endif
 
@@ -129,7 +129,7 @@ uint32_t iscsi_crc32c(uint32_t crc, const void *data, size_t len) {
 #endif
     }
 #else
-    if (!g_table_ready) build_table();
+    pthread_once(&g_table_once, build_table);
     while (len >= 8) {
         uint32_t lo;
         uint32_t hi;
